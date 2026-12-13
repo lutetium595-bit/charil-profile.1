@@ -31,7 +31,7 @@ app.use('/api',(req,res,next)=>{
  });
  next();
 });
-app.use((req,res,next)=>{if(['POST','PUT','PATCH','DELETE'].includes(req.method)){const origin=req.headers.origin;if(origin){try{if(new URL(origin).host!==req.get('host'))return res.status(403).json({error:'허용되지 않은 요청입니다.'})}catch{return res.status(403).json({error:'허용되지 않은 요청입니다.'})}}}next()});
+app.use((req,res,next)=>{if(['POST','PUT','PATCH','DELETE'].includes(req.method)){const origin=req.headers.origin;if(origin && !(req.path==='/api/weflab/import' && req.get('X-Weflab-Key'))){try{if(new URL(origin).host!==req.get('host'))return res.status(403).json({error:'허용되지 않은 요청입니다.'})}catch{return res.status(403).json({error:'허용되지 않은 요청입니다.'})}}}next()});
 app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('X-Frame-Options','DENY');res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");next()});
 const failures=new Map();
 const SESSION_DAYS=30;
@@ -66,6 +66,7 @@ function secureCompare(a,b){const ah=crypto.createHash('sha256').update(a).diges
 function err(res,e){console.error(e);res.status(500).json({error:'서버 처리 중 오류가 발생했습니다.'})}
 const defaultProfile={name:'챠릴',subtitle:'Charil',birthday:'',firstBroadcast:'',mbti:'',fixedTime:'',broadcastDays:'',likes:'',photo:'/assets/profile-sample.webp'};
 async function init(){
+ await require("./weflab").init(pool);
  await pool.query(`CREATE TABLE IF NOT EXISTS site_profile (id INTEGER PRIMARY KEY DEFAULT 1 CHECK(id=1), data JSONB NOT NULL)`);
  await pool.query(`CREATE TABLE IF NOT EXISTS reputation_settings (id INTEGER PRIMARY KEY DEFAULT 1 CHECK(id=1), avatar TEXT NOT NULL DEFAULT '')`);
  await pool.query("INSERT INTO reputation_settings(id,avatar) VALUES(1,'') ON CONFLICT(id) DO NOTHING");
@@ -219,6 +220,7 @@ app.put('/api/reputation/group/merge',auth,async(req,res)=>{
 });
 app.put('/api/reputation/progress/save',auth,async(req,res)=>{try{const b=req.body||{},viewerKey=str(b.viewerKey,250),prizeKey=str(b.prizeKey,300),completed=Number(b.completed),publicNote=str(b.publicNote,3000),privateNote=str(b.privateNote,3000);if(!viewerKey||!prizeKey||!Number.isSafeInteger(completed)||completed<0)return res.status(400).json({error:'진행 정보를 확인해 주세요.'});const rows=await pool.query(repSelect);let total=0;for(const r of rows.rows){if(repViewer(r)!==viewerKey)continue;for(const prize of repParse(r))if(repKey(prize.label)===prizeKey)total+=prize.qty}if(!total||completed>total)return res.status(400).json({error:'완료 수량이 전체 수량보다 많거나 업보가 없습니다.'});await pool.query(`INSERT INTO reputation_progress(viewer_key,prize_key,completed,public_note,private_note) VALUES($1,$2,$3,$4,$5) ON CONFLICT(viewer_key,prize_key) DO UPDATE SET completed=EXCLUDED.completed,public_note=EXCLUDED.public_note,private_note=EXCLUDED.private_note`,[viewerKey,prizeKey,completed,publicNote,privateNote]);notifyUpdate({kind:'reputation'});res.json({ok:true})}catch(e){err(res,e)}});
 
+require('./weflab').install(app,pool,auth,notifyUpdate);
 app.use(express.static(path.join(__dirname,'public'),{index:'index.html'}));
 app.get('/health',(_req,res)=>res.json({ok:true}));
 init().then(()=>app.listen(process.env.PORT||3000,()=>console.log('Charil profile listening'))).catch(e=>{console.error('Database initialization failed:',e);process.exit(1)});
