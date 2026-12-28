@@ -72,6 +72,13 @@ async function init(){
  await pool.query("INSERT INTO reputation_settings(id,avatar) VALUES(1,'') ON CONFLICT(id) DO NOTHING");
  await pool.query(`CREATE TABLE IF NOT EXISTS weekly_schedule (date DATE PRIMARY KEY, category TEXT NOT NULL, title TEXT NOT NULL, time_text TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '')`);
  await pool.query(`CREATE TABLE IF NOT EXISTS schedule_events (id BIGSERIAL PRIMARY KEY,date DATE NOT NULL,category TEXT NOT NULL,title TEXT NOT NULL,time_text TEXT NOT NULL DEFAULT '',detail TEXT NOT NULL DEFAULT '',legacy_date DATE UNIQUE)`);
+ await pool.query("ALTER TABLE schedule_events ADD COLUMN IF NOT EXISTS image TEXT NOT NULL DEFAULT ''");
+ // One shared rest-day image. On first upgrade only, reuse the last created
+ // rest-day event with a picture; never overwrite an existing setting.
+ await pool.query(`CREATE TABLE IF NOT EXISTS rest_day_settings (id INTEGER PRIMARY KEY CHECK(id=1),image TEXT NOT NULL DEFAULT '')`);
+ await pool.query(`INSERT INTO rest_day_settings(id,image)
+ SELECT 1,COALESCE((SELECT image FROM schedule_events WHERE category='휴방' AND image<>'' ORDER BY id DESC LIMIT 1),'')
+ ON CONFLICT(id) DO NOTHING`);
  await pool.query(`INSERT INTO schedule_events(date,category,title,time_text,detail,legacy_date) SELECT date,category,title,time_text,detail,date FROM weekly_schedule ON CONFLICT(legacy_date) DO NOTHING`);
 
  await pool.query(`CREATE TABLE IF NOT EXISTS site_entries (id BIGSERIAL PRIMARY KEY, section TEXT NOT NULL CHECK(section IN ('notice','outfit','reputation')), title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', image TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
@@ -151,7 +158,50 @@ async function entryImageInput(value,id){
  }
  return imageVal(value,14000000);
 }
-app.get('/api/state',async(req,res)=>{try{const [p,s,e,session]=await Promise.all([pool.query('SELECT data FROM site_profile WHERE id=1'),pool.query("SELECT id::text,to_char(date,'YYYY-MM-DD') AS date,category,title,time_text AS time,detail FROM schedule_events ORDER BY date,id"),pool.query('SELECT id::text,section,title,body,image,outfit_type,created_at FROM site_entries ORDER BY created_at DESC,id DESC'),current(req)]);res.setHeader('Cache-Control','no-store');sendSnapshot(req,res,{profile:publicProfile(p.rows[0]?.data||defaultProfile),schedule:s.rows,entries:e.rows.map(publicEntry),admin:!!session})}catch(e){err(res,e)}});
+// Schedule pictures are separate cacheable media, not inline snapshot/SSE payloads.
+const scheduleImageVersion = "CASE WHEN image='' THEN '' ELSE md5(image) END AS image_version";
+const scheduleFields = "id::text,to_char(date,'YYYY-MM-DD') AS date,category,title,time_text AS time,detail,"+scheduleImageVersion;
+function scheduleResult(r){
+ const {image_version,...item}=r;
+ return {...item,image:image_version?'/api/media/schedule/'+r.id+'?v='+image_version:''};
+}
+app.get('/api/media/schedule/:id',async(req,res)=>{try{
+ if(!/^\d+$/.test(req.params.id)||typeof req.query.v!=='string'||!/^[a-f0-9]{32}$/.test(req.query.v))return res.status(404).end();
+ const r=await pool.query("SELECT image FROM schedule_events WHERE id=$1 AND image<>'' AND md5(image)=$2",[req.params.id,req.query.v]);
+ if(!r.rowCount)return res.status(404).end();
+ sendImage(res,r.rows[0].image);
+}catch(e){err(res,e)}});
+async function scheduleImageInput(value,category,id){
+ if(category!=='휴방')return '';
+ if(value===undefined)return id?null:'';
+ if(value==='')return '';
+ if(typeof value==='string'&&value.startsWith('/api/media/schedule/')){
+  if(!id||!value.startsWith('/api/media/schedule/'+id+'?v='))throw new Error('일정 사진 정보가 올바르지 않습니다.');
+  const r=await pool.query("SELECT "+scheduleImageVersion+" FROM schedule_events WHERE id=$1",[id]);
+  if(!r.rows[0]?.image_version||value!=='/api/media/schedule/'+id+'?v='+r.rows[0].image_version)throw new Error('사진이 변경되었습니다. 새로고침 후 다시 저장해 주세요.');
+  return null;
+ }
+ const match=typeof value==='string'&&value.length<=14000000&&DATA_IMAGE.exec(value);
+ if(!match||Buffer.from(match[2],'base64').length>10*1024*1024||Buffer.from(match[2],'base64').toString('base64')!==match[2])throw new Error('JPG, PNG, WEBP, GIF 형식의 10MB 이하 사진만 등록할 수 있습니다.');
+ return value;
+}
+// The same versioned URL is shared by every rest-day event.
+function restImageUrl(version){return version?'/api/media/rest-day?v='+version:''}
+app.get('/api/media/rest-day',async(req,res)=>{try{
+ if(typeof req.query.v!=='string'||!/^[a-f0-9]{32}$/.test(req.query.v))return res.status(404).end();
+ const r=await pool.query("SELECT image FROM rest_day_settings WHERE id=1 AND image<>'' AND md5(image)=$1",[req.query.v]);
+ if(!r.rowCount)return res.status(404).end();
+ sendImage(res,r.rows[0].image);
+}catch(e){err(res,e)}});
+app.put('/api/schedule/rest-image',auth,async(req,res)=>{try{
+ const value=req.body?.image;
+ if(typeof value!=='string')return res.status(400).json({error:'사진을 선택해 주세요.'});
+ let image;try{image=await scheduleImageInput(value,'휴방')}catch(e){return res.status(400).json({error:e.message})}
+ const r=await pool.query("INSERT INTO rest_day_settings(id,image) VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET image=EXCLUDED.image RETURNING "+scheduleImageVersion,[image]);
+ const restImage=restImageUrl(r.rows[0].image_version);
+ notifyUpdate({kind:'rest-image',restImage});res.json({ok:true,restImage});
+}catch(e){err(res,e)}});
+app.get('/api/state',async(req,res)=>{try{const [p,s,e,session,rest]=await Promise.all([pool.query('SELECT data FROM site_profile WHERE id=1'),pool.query("SELECT "+scheduleFields+" FROM schedule_events ORDER BY date,id"),pool.query('SELECT id::text,section,title,body,image,outfit_type,created_at FROM site_entries ORDER BY created_at DESC,id DESC'),current(req),pool.query('SELECT '+scheduleImageVersion+' FROM rest_day_settings WHERE id=1')]);res.setHeader('Cache-Control','no-store');sendSnapshot(req,res,{restImage:restImageUrl(rest.rows[0]?.image_version),profile:publicProfile(p.rows[0]?.data||defaultProfile),schedule:s.rows.map(scheduleResult),entries:e.rows.map(publicEntry),admin:!!session})}catch(e){err(res,e)}});
 app.get('/api/session',async(req,res)=>{try{res.setHeader('Cache-Control','no-store');res.json({admin:!!(await current(req))})}catch(e){err(res,e)}});
 app.post('/api/login',async(req,res)=>{try{
  const ip=req.ip;const record=failures.get(ip)||{n:0,until:0};
@@ -177,9 +227,19 @@ function imageVal(x,maxChars=3500000){const s=str(x,maxChars);if(!s||s==='/asset
 app.put('/api/profile',auth,async(req,res)=>{try{const b=req.body||{};const p={name:str(b.name,40),subtitle:str(b.subtitle,80),birthday:str(b.birthday,80),firstBroadcast:str(b.firstBroadcast,100),mbti:str(b.mbti,50),fixedTime:str(b.fixedTime,80),broadcastDays:str(b.broadcastDays,140),likes:str(b.likes,300),photo:await profileImageInput(b.photo)};await pool.query('UPDATE site_profile SET data=$1 WHERE id=1',[JSON.stringify(p)]);notifyUpdate({kind:'profile',profile:publicProfile(p)});res.json({profile:publicProfile(p)})}catch(e){res.status(400).json({error:e.message})}});
 function validSchedule(d){return /^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(Date.parse(d))}
 function scheduleData(body){const category=str(body.category,30),title=str(body.title,100),time=str(body.time,70),detail=str(body.detail,500);return ['방송','게임','소통','휴방','기타'].includes(category)?{category,title,time,detail}:null}
-const scheduleResult=r=>({id:r.id,date:r.date,category:r.category,title:r.title,time:r.time,detail:r.detail});
-app.post('/api/schedule/:date',auth,async(req,res)=>{try{const d=req.params.date,v=scheduleData(req.body);if(!validSchedule(d)||!v)return res.status(400).json({error:'날짜 또는 종류를 확인해 주세요.'});const q=await pool.query(`INSERT INTO schedule_events(date,category,title,time_text,detail) VALUES($1,$2,$3,$4,$5) RETURNING id::text,to_char(date,'YYYY-MM-DD') AS date,category,title,time_text AS time,detail`,[d,v.category,v.title,v.time,v.detail]);const item=scheduleResult(q.rows[0]);notifyUpdate({kind:'schedule',date:d,item});res.json({ok:true,item})}catch(e){err(res,e)}});
-app.put('/api/schedule/item/:id',auth,async(req,res)=>{try{const v=scheduleData(req.body);if(!/^\d+$/.test(req.params.id)||!v)return res.status(400).json({error:'일정 정보를 확인해 주세요.'});const q=await pool.query(`UPDATE schedule_events SET category=$2,title=$3,time_text=$4,detail=$5 WHERE id=$1 RETURNING id::text,to_char(date,'YYYY-MM-DD') AS date,category,title,time_text AS time,detail`,[req.params.id,v.category,v.title,v.time,v.detail]);if(!q.rowCount)return res.status(404).json({error:'일정을 찾을 수 없습니다.'});const item=scheduleResult(q.rows[0]);notifyUpdate({kind:'schedule',date:item.date,item});res.json({ok:true,item})}catch(e){err(res,e)}});
+app.post('/api/schedule/:date',auth,async(req,res)=>{try{
+ const d=req.params.date,v=scheduleData(req.body);if(!validSchedule(d)||!v)return res.status(400).json({error:'날짜 또는 종류를 확인해 주세요.'});
+ let image;try{image=await scheduleImageInput(req.body.image,v.category)}catch(e){return res.status(400).json({error:e.message})}
+ const q=await pool.query("INSERT INTO schedule_events(date,category,title,time_text,detail,image) VALUES($1,$2,$3,$4,$5,$6) RETURNING "+scheduleFields,[d,v.category,v.title,v.time,v.detail,image]);
+ const item=scheduleResult(q.rows[0]);notifyUpdate({kind:'schedule',date:d,item});res.json({ok:true,item});
+}catch(e){err(res,e)}});
+app.put('/api/schedule/item/:id',auth,async(req,res)=>{try{
+ const v=scheduleData(req.body),id=req.params.id;if(!/^\d+$/.test(id)||!v)return res.status(400).json({error:'일정 정보를 확인해 주세요.'});
+ let image;try{image=await scheduleImageInput(req.body.image,v.category,id)}catch(e){return res.status(400).json({error:e.message})}
+ const q=await pool.query("UPDATE schedule_events SET category=$2,title=$3,time_text=$4,detail=$5,image=COALESCE($6,image) WHERE id=$1 RETURNING "+scheduleFields,[id,v.category,v.title,v.time,v.detail,image]);
+ if(!q.rowCount)return res.status(404).json({error:'일정을 찾을 수 없습니다.'});
+ const item=scheduleResult(q.rows[0]);notifyUpdate({kind:'schedule',date:item.date,item});res.json({ok:true,item});
+}catch(e){err(res,e)}});
 app.delete('/api/schedule/item/:id',auth,async(req,res)=>{try{if(!/^\d+$/.test(req.params.id))return res.status(400).json({error:'잘못된 번호입니다.'});const q=await pool.query(`DELETE FROM schedule_events WHERE id=$1 RETURNING id::text,to_char(date,'YYYY-MM-DD') AS date`,[req.params.id]);if(!q.rowCount)return res.status(404).json({error:'일정을 찾을 수 없습니다.'});const {id,date}=q.rows[0];notifyUpdate({kind:'schedule',date,id,item:null});res.json({ok:true,id,date})}catch(e){err(res,e)}});
 app.post('/api/entries',auth,async(req,res)=>{try{const section=str(req.body.section,30),title=str(req.body.title,150),body=str(req.body.body,5000),image=await entryImageInput(req.body.image),outfitType=str(req.body.outfit_type,10)||'의상';if(section==='outfit'&&!['의상','헤어'].includes(outfitType))return res.status(400).json({error:'분류를 확인해 주세요.'});if(!['notice','outfit','reputation'].includes(section)||!title)return res.status(400).json({error:'제목과 종류를 확인해 주세요.'});const r=await pool.query('INSERT INTO site_entries(section,title,body,image,outfit_type) VALUES($1,$2,$3,$4,$5) RETURNING id::text,section,title,body,image,outfit_type,created_at',[section,title,body,image,section==='outfit'?outfitType:'의상']);notifyUpdate({kind:'entry',item:publicEntry(r.rows[0])});res.json({id:r.rows[0].id,item:publicEntry(r.rows[0])})}catch(e){res.status(400).json({error:e.message})}});
 app.put('/api/entries/:id',auth,async(req,res)=>{try{const title=str(req.body.title,150),body=str(req.body.body,5000),image=await entryImageInput(req.body.image,req.params.id),outfitType=str(req.body.outfit_type,10)||'의상';if(!['의상','헤어'].includes(outfitType))return res.status(400).json({error:'분류를 확인해 주세요.'});if(!/^\d+$/.test(req.params.id)||!title)return res.status(400).json({error:'항목을 확인해 주세요.'});const r=await pool.query(`UPDATE site_entries SET title=$1,body=$2,image=$3,outfit_type=CASE WHEN section='outfit' THEN $5 ELSE outfit_type END WHERE id=$4 RETURNING id::text,section,title,body,image,outfit_type,created_at`,[title,body,image,req.params.id,outfitType]);if(r.rowCount)notifyUpdate({kind:'entry',item:publicEntry(r.rows[0])});res.status(r.rowCount?200:404).json(r.rowCount?{ok:true,item:publicEntry(r.rows[0])}:{error:'항목을 찾지 못했습니다.'})}catch(e){res.status(400).json({error:e.message})}});
