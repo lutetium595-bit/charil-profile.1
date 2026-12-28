@@ -26,15 +26,17 @@
 
 .month-day{height:auto;overflow:visible}.month-event{flex-shrink:0}.calendar-event-list{display:grid;gap:12px}.calendar-event-detail{background:#fff;border:1px solid #d0e2fb;border-radius:14px;padding:14px;color:#194b8c}.calendar-event-detail strong{display:inline-block;background:#dcecff;border-radius:8px;padding:5px 9px}.calendar-event-detail h3{margin:10px 0 5px;font-size:19px}.calendar-event-detail p{margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}.calendar-event-detail .small-action{margin-top:8px}
 
-/* Rest days: date above a nearly square, rounded image; no extra controls.
-   Match the reference with a small, even inset and use remaining row height. */
-.month-day:has(.month-event-image){overflow:hidden;padding:4px;gap:4px}
-.month-day:has(.month-event-image) .month-number{flex-shrink:0;padding:1px 2px}
-.month-event-image{display:block;width:100%;max-width:100%;height:auto;aspect-ratio:1.1 / 1;object-fit:cover;object-position:center;flex:1 0 auto;border-radius:10px;min-width:0;min-height:0}
+/* Rest-day card: unchanged cell layout, with three independent visual layers. */
+.month-day:has(.month-rest-photo){overflow:hidden;padding:4px;gap:4px}
+.month-day:has(.month-rest-photo) .month-number{flex-shrink:0;padding:1px 2px}
+.month-rest-photo{position:relative;isolation:isolate;display:block;width:100%;max-width:100%;aspect-ratio:1.1 / 1;flex:1 0 auto;border-radius:10px;overflow:hidden;min-width:0;min-height:0}
+.month-event-image{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover;object-position:center;z-index:0}
+.month-rest-veil{position:absolute;inset:0;background:rgba(168,209,255,.60);z-index:1;pointer-events:none}
+.month-rest-label{position:absolute;inset:0;display:grid;place-items:center;z-index:2;font-size:clamp(12px,1.9vw,28px);font-weight:900;letter-spacing:-.04em;line-height:1.1;color:var(--yellow);text-shadow:0 1px 2px #173e70,0 0 3px #173e70b0;pointer-events:none}
 
 .schedule-detail-image{display:block;width:100%;max-height:340px;object-fit:contain;border-radius:10px;margin:12px auto}
 .schedule-photo-preview{display:block;max-width:100%;width:100%;height:150px;object-fit:contain;border-radius:10px;background:#fff;border:1px solid var(--line);margin-bottom:8px}
 .schedule-photo-preview[hidden]{display:none}
-@media(max-width:760px){.month-day:has(.month-event-image){padding:2px;gap:2px}.month-event-image{border-radius:5px}}
+@media(max-width:760px){.month-day:has(.month-rest-photo){padding:2px;gap:2px}.month-rest-photo{border-radius:5px}.month-rest-label{font-size:clamp(10px,2.6vw,18px)}}
 .calendar-header-actions{display:flex;flex-direction:column;align-items:flex-end;gap:9px;min-width:0}
 @media(max-width:760px){.calendar-header-actions{align-items:flex-start;width:100%}}

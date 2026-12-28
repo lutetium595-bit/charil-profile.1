@@ -102,15 +102,18 @@ function renderMonth(){
   const hasRestImage=!!state.restImage&&events.some(event=>event.category==='휴방');
   const btn=document.createElement('button');btn.type='button';
   btn.className='month-day'+(current?'':' outside')+(key===today?' today':'')+(i%7===0?' sunday':'')+(events.length?' has-event':'');
-  btn.setAttribute('aria-label',`${key}${events.length?' '+events.map(e=>e.title||e.category).join(', '):''}`);
+  btn.setAttribute('aria-label',`${key}${events.length?' '+events.map(e=>e.category==='휴방'&&state.restImage?'휴뱅':e.title||e.category).join(', '):''}`);
   const number=document.createElement('span');number.className='month-number';number.textContent=d.getDate();btn.append(number);
   for(const event of events){
    const tag=document.createElement('span');tag.className='month-event';tag.dataset.category=event.category;tag.textContent=`${icon(event.category)} ${event.title||event.category}`;
    const isRestPhoto=event.category==='휴방'&&!!state.restImage;
    if(isRestPhoto){
-    const img=schedulePhoto(event,'month-event-image');
-    img.addEventListener('error',()=>img.replaceWith(tag),{once:true});
-    btn.append(img);
+    const frame=document.createElement('span');frame.className='month-rest-photo';
+    const img=schedulePhoto(event,'month-event-image');img.alt='';
+    const veil=document.createElement('span');veil.className='month-rest-veil';veil.setAttribute('aria-hidden','true');
+    const label=document.createElement('span');label.className='month-rest-label';label.textContent='휴뱅';
+    img.addEventListener('error',()=>frame.replaceWith(tag),{once:true});
+    frame.append(img,veil,label);btn.append(frame);
    }else btn.append(tag);
    if(event.time&&!isRestPhoto){const t=document.createElement('small');t.className='month-time';t.textContent=event.time;btn.append(t)}
   }
