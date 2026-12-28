@@ -99,20 +99,22 @@ function renderMonth(){
  for(let i=0;i<total;i++){
   const d=new Date(year,month,i-first+1),key=dateKey(d),current=d.getMonth()===month;
   const events=current?schedulesFor(d):[];
+  const hasRestImage=!!state.restImage&&events.some(event=>event.category==='휴방');
   const btn=document.createElement('button');btn.type='button';
   btn.className='month-day'+(current?'':' outside')+(key===today?' today':'')+(i%7===0?' sunday':'')+(events.length?' has-event':'');
-  btn.setAttribute('aria-label',`${key}${events.length?' '+events.map(e=>e.title).join(', '):''}`);
+  btn.setAttribute('aria-label',`${key}${events.length?' '+events.map(e=>e.title||e.category).join(', '):''}`);
   const number=document.createElement('span');number.className='month-number';number.textContent=d.getDate();btn.append(number);
   for(const event of events){
    const tag=document.createElement('span');tag.className='month-event';tag.dataset.category=event.category;tag.textContent=`${icon(event.category)} ${event.title||event.category}`;
-   if(event.category==='휴방'&&state.restImage){
+   const isRestPhoto=event.category==='휴방'&&!!state.restImage;
+   if(isRestPhoto){
     const img=schedulePhoto(event,'month-event-image');
     img.addEventListener('error',()=>img.replaceWith(tag),{once:true});
     btn.append(img);
    }else btn.append(tag);
-   if(event.time){const t=document.createElement('small');t.className='month-time';t.textContent=event.time;btn.append(t)}
+   if(event.time&&!isRestPhoto){const t=document.createElement('small');t.className='month-time';t.textContent=event.time;btn.append(t)}
   }
-  if(current&&state.admin){const add=document.createElement('span');add.className='month-add';add.textContent='+ 일정 추가';btn.append(add)}
+  if(current&&state.admin&&!hasRestImage){const add=document.createElement('span');add.className='month-add';add.textContent='+ 일정 추가';btn.append(add)}
   if(current)btn.onclick=()=>openCalendarDay(d);
   else btn.onclick=()=>{state.month=new Date(d.getFullYear(),d.getMonth(),1);renderMonth()};
   root.append(btn)
