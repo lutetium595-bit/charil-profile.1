@@ -283,4 +283,4 @@ app.put('/api/reputation/progress/save',auth,async(req,res)=>{try{const b=req.bo
 require('./weflab').install(app,pool,auth,notifyUpdate);
 app.use(express.static(path.join(__dirname,'public'),{index:'index.html'}));
 app.get('/health',(_req,res)=>res.json({ok:true}));
-init().then(()=>app.listen(process.env.PORT||3000,()=>console.log('Charil profile listening'))).catch(e=>{console.error('Database initialization failed:',e);process.exit(1)});
+init().then(()=>{require('./weflab').startHistoryMaintenance(pool);app.listen(process.env.PORT||3000,()=>console.log('Charil profile listening'))}).catch(e=>{console.error('Database initialization failed:',e);process.exit(1)});
