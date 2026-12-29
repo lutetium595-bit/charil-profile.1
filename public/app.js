@@ -88,6 +88,15 @@ function renderWeek(){const a=state.week,b=addDays(a,6);$('#weekLabel').textCont
 function schedulePhoto(event,className){
  const img=document.createElement('img');img.className=className;img.src=state.restImage;img.alt=event.title||'휴방';img.loading='lazy';img.decoding='async';return img;
 }
+// Format only unambiguous Korean AM/PM times for the compact calendar badge.
+function monthTimeLabel(value){
+ const time=String(value||'').trim();
+ const match=time.match(/^(오전|오후)\s*(\d{1,2})(?:\s*시(?:\s*(\d{1,2})\s*분?)?|\s*:\s*(\d{2}))$/);
+ if(!match)return time;
+ const h=Number(match[2]),m=Number(match[3]||match[4]||0);
+ if(h<1||h>12||m>59)return time;
+ return (match[1]==='오후'?'PM ':'AM ')+h+':'+String(m).padStart(2,'0');
+}
 function renderMonth(){
  const m=state.month,year=m.getFullYear(),month=m.getMonth();
  $('#monthLabel').textContent=`${year}년 ${month+1}월`;
@@ -102,10 +111,13 @@ function renderMonth(){
   const hasRestImage=!!state.restImage&&events.some(event=>event.category==='휴방');
   const btn=document.createElement('button');btn.type='button';
   btn.className='month-day'+(current?'':' outside')+(key===today?' today':'')+(i%7===0?' sunday':'')+(events.length?' has-event':'');
-  btn.setAttribute('aria-label',`${key}${events.length?' '+events.map(e=>e.category==='휴방'&&state.restImage?'휴뱅':e.title||e.category).join(', '):''}`);
+  btn.setAttribute('aria-label',`${key}${events.length?' '+events.map(e=>e.category==='휴방'&&state.restImage?'휴뱅':[e.time,e.title||e.category].filter(Boolean).join(' ')).join(', '):''}`);
   const number=document.createElement('span');number.className='month-number';number.textContent=d.getDate();btn.append(number);
   for(const event of events){
-   const tag=document.createElement('span');tag.className='month-event';tag.dataset.category=event.category;tag.textContent=`${icon(event.category)} ${event.title||event.category}`;
+   const tag=document.createElement('span');tag.className='month-event';tag.dataset.category=event.category;
+   const timeLabel=monthTimeLabel(event.time);
+   if(timeLabel){const t=document.createElement('small');t.className='month-time';t.textContent=timeLabel;tag.append(t)}
+   const labelText=document.createElement('span');labelText.className='month-event-title';labelText.textContent=`${icon(event.category)} ${event.title||event.category}`.trim();tag.append(labelText);
    const isRestPhoto=event.category==='휴방'&&!!state.restImage;
    if(isRestPhoto){
     const frame=document.createElement('span');frame.className='month-rest-photo';
@@ -115,7 +127,6 @@ function renderMonth(){
     img.addEventListener('error',()=>frame.replaceWith(tag),{once:true});
     frame.append(img,veil,label);btn.append(frame);
    }else btn.append(tag);
-   if(event.time&&!isRestPhoto){const t=document.createElement('small');t.className='month-time';t.textContent=event.time;btn.append(t)}
   }
   if(current&&state.admin&&!hasRestImage){const add=document.createElement('span');add.className='month-add';add.textContent='+ 일정 추가';btn.append(add)}
   if(current)btn.onclick=()=>openCalendarDay(d);

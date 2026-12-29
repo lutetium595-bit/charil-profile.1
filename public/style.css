@@ -40,3 +40,9 @@
 @media(max-width:760px){.month-day:has(.month-rest-photo){padding:2px;gap:2px}.month-rest-photo{border-radius:5px}.month-rest-label{font-size:clamp(10px,2.6vw,18px)}}
 .calendar-header-actions{display:flex;flex-direction:column;align-items:flex-end;gap:9px;min-width:0}
 @media(max-width:760px){.calendar-header-actions{align-items:flex-start;width:100%}}
+
+/* Calendar event: time badge inside the same tinted title card. */
+.month-event{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;min-width:0}
+.month-event-title{flex:1 1 46px;min-width:0;text-align:left;overflow-wrap:anywhere}
+.month-event .month-time{display:inline-block;flex:0 0 auto;max-width:100%;padding:2px 5px;border-radius:5px;background:#ffffffb8;color:inherit;font-size:10px;font-weight:800;line-height:1.2;white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+@media(max-width:760px){.month-event{gap:3px 4px}.month-event-title{flex-basis:28px}.month-event .month-time{font-size:9px;padding:2px 3px}}
