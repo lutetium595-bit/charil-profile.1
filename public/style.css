@@ -46,3 +46,7 @@
 .month-event-title{flex:1 1 46px;min-width:0;text-align:left;overflow-wrap:anywhere}
 .month-event .month-time{display:inline-block;flex:0 0 auto;max-width:100%;padding:2px 5px;border-radius:5px;background:#ffffffb8;color:inherit;font-size:10px;font-weight:800;line-height:1.2;white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 @media(max-width:760px){.month-event{gap:3px 4px}.month-event-title{flex-basis:28px}.month-event .month-time{font-size:9px;padding:2px 3px}}
+
+/* Compact description below the time/title row, within the same event card. */
+.month-event-detail{flex:0 0 100%;min-width:0;max-width:100%;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;white-space:pre-line;line-height:1.3;font-size:10px;font-weight:500;color:inherit;opacity:.84;text-align:center}
+@media(max-width:760px){.month-event-detail{font-size:9px}}

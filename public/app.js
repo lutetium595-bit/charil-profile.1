@@ -111,13 +111,15 @@ function renderMonth(){
   const hasRestImage=!!state.restImage&&events.some(event=>event.category==='휴방');
   const btn=document.createElement('button');btn.type='button';
   btn.className='month-day'+(current?'':' outside')+(key===today?' today':'')+(i%7===0?' sunday':'')+(events.length?' has-event':'');
-  btn.setAttribute('aria-label',`${key}${events.length?' '+events.map(e=>e.category==='휴방'&&state.restImage?'휴뱅':[e.time,e.title||e.category].filter(Boolean).join(' ')).join(', '):''}`);
+  btn.setAttribute('aria-label',`${key}${events.length?' '+events.map(e=>e.category==='휴방'&&state.restImage?'휴뱅':[e.time,e.title||e.category,e.detail].filter(Boolean).join(' ')).join(', '):''}`);
   const number=document.createElement('span');number.className='month-number';number.textContent=d.getDate();btn.append(number);
   for(const event of events){
    const tag=document.createElement('span');tag.className='month-event';tag.dataset.category=event.category;
    const timeLabel=monthTimeLabel(event.time);
    if(timeLabel){const t=document.createElement('small');t.className='month-time';t.textContent=timeLabel;tag.append(t)}
    const labelText=document.createElement('span');labelText.className='month-event-title';labelText.textContent=`${icon(event.category)} ${event.title||event.category}`.trim();tag.append(labelText);
+   const detailText=String(event.detail||'').trim();
+   if(detailText){const detail=document.createElement('small');detail.className='month-event-detail';detail.textContent=detailText;tag.append(detail)}
    const isRestPhoto=event.category==='휴방'&&!!state.restImage;
    if(isRestPhoto){
     const frame=document.createElement('span');frame.className='month-rest-photo';
